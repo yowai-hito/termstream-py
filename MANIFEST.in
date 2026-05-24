@@ -1,0 +1,17 @@
+# Exclude directories not needed for installation
+global-exclude tests
+global-exclude __pycache__
+global-exclude *.pyc
+global-exclude build/*
+global-exclude *.egg-info
+
+# Exclude example config (not needed by end users)
+global-exclude example.yaml
+
+# Include essential files
+include pyproject.toml
+include README.md
+include LICENSE
+
+# Include only package source
+recursive-include src *.py

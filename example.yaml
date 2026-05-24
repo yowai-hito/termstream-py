@@ -1,0 +1,40 @@
+host: localhost
+port: 8765
+
+pages:
+  - path: /home
+    title: Home
+    widgets:
+      - type: heading
+        pos: [0, 0]
+        text: Welcome to TermStream
+        style:
+          bold: true
+      - type: text
+        pos: [2, 0]
+        text: Streaming terminal UI framework built with Rust.
+      - type: button
+        pos: [4, 0]
+        text: "-> Docs"
+        action:
+          type: navigate
+          target: /docs
+
+  - path: /docs
+    title: Documentation
+    widgets:
+      - type: heading
+        pos: [0, 0]
+        text: Documentation
+        style:
+          bold: true
+      - id: search
+        type: input
+        pos: [2, 0]
+        text: Search...
+      - type: button
+        pos: [4, 0]
+        text: "<- Home"
+        action:
+          type: navigate
+          target: /home
