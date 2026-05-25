@@ -43,6 +43,7 @@ from typing import Dict, Any, Optional, List
 
 from .components import Page, Widget, WidgetType, NavItem
 from .server import TermStreamServer
+from .yaml_config import read_directory_host_port
 
 
 class PageNode:
@@ -61,13 +62,36 @@ class PageNode:
         title: Page title shown in the terminal header.
     """
 
-    def __init__(self, name: str, path: Optional[str] = None, title: Optional[str] = None):
+    def __init__(self, name: str, path: Optional[str] = None, title: Optional[str] = None,
+                 host: Optional[str] = None, port: Optional[int] = None):
         self.name = name
         self.path = path
         self.title = title or name.capitalize()
+        self.host: Optional[str] = host
+        self.port: Optional[int] = port
         self.parent: Optional["PageNode"] = None
         self.children: List["PageNode"] = []
         self.widgets: List[Widget] = []
+
+    # ------------------------------------------------------------------ #
+    # Builder methods for host/port
+    # ------------------------------------------------------------------ #
+
+    def with_host(self, host: str) -> "PageNode":
+        """Set the host on this node (used when exporting config.yaml).
+
+        Returns self for method chaining.
+        """
+        self.host = host
+        return self
+
+    def with_port(self, port: int) -> "PageNode":
+        """Set the port on this node (used when exporting config.yaml).
+
+        Returns self for method chaining.
+        """
+        self.port = port
+        return self
 
     # ------------------------------------------------------------------ #
     # Builder methods for adding widgets
@@ -258,6 +282,43 @@ class PageNode:
         _register(self)
         return server
 
+    def to_server_from_directory(
+        self, directory: str, default_host: str = "localhost", default_port: int = 8765
+    ) -> TermStreamServer:
+        """Convert this node tree into a TermStreamServer, reading host/port from
+        `config.yaml` in the given directory if present.
+
+        Host/port precedence (per-field):
+          1. `config.yaml` in the directory root (if the field is present)
+          2. `default_host` / `default_port` passed as arguments
+
+        If no `config.yaml` exists, the defaults are used entirely.
+
+        Args:
+            directory: Path to the directory containing optional config.yaml.
+            default_host: Fallback host (default: localhost).
+            default_port: Fallback port (default: 8765).
+
+        Returns:
+            A fully configured TermStreamServer instance.
+        """
+        result = read_directory_host_port(directory, default_host, default_port)
+        if result is not None:
+            host, port = result
+        else:
+            host, port = default_host, default_port
+
+        server = TermStreamServer(host=host, port=port)
+
+        def _register(node: "PageNode") -> None:
+            path = node.resolved_path()
+            server.routes[path] = node.to_page()
+            for child in node.children:
+                _register(child)
+
+        _register(self)
+        return server
+
     # ------------------------------------------------------------------ #
     # YAML export
     # ------------------------------------------------------------------ #
@@ -283,10 +344,10 @@ class PageNode:
 
         _collect(self)
 
-        # Extract host/port from server if available, else defaults
+        # Use host/port from this node if set, else defaults
         result = {
-            "host": "localhost",
-            "port": 8765,
+            "host": self.host or "localhost",
+            "port": self.port if self.port is not None else 8765,
             "pages": pages,
         }
         return result
@@ -324,7 +385,11 @@ class PageNode:
         with open(path, "r") as f:
             config = yaml.safe_load(f)
 
-        root = cls("root", path="/")
+        # Preserve host/port from YAML so they can be re-exported via write_config_yaml()
+        yaml_host = config.get("host")
+        yaml_port = config.get("port")
+
+        root = cls("root", path="/", host=yaml_host, port=yaml_port)
         pages = config.get("pages", [])
 
         # Group pages by path depth to reconstruct hierarchy
@@ -412,6 +477,27 @@ class PageNode:
         _write_node(self, base)
 
     # ------------------------------------------------------------------ #
+    # Write config.yaml with host/port
+    # ------------------------------------------------------------------ #
+
+    def write_config_yaml(self, directory: str) -> None:
+        """Write a `config.yaml` file with the host and port values stored on this
+        node (loaded via `from_yaml()`). Does nothing if either field is None.
+
+        Args:
+            directory: Directory path where config.yaml will be written.
+        """
+        if self.host is not None and self.port is not None:
+            config_path = Path(directory) / "config.yaml"
+            config_data = {
+                "host": self.host,
+                "port": self.port,
+            }
+            config_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(config_path, "w") as f:
+                yaml.dump(config_data, f, default_flow_style=False, sort_keys=False)
+
+    # ------------------------------------------------------------------ #
     # Directory loading
     # ------------------------------------------------------------------ #
 
@@ -422,6 +508,10 @@ class PageNode:
         Each directory containing a content.md file becomes a node.
         Subdirectories become child nodes.
 
+        If a config.yaml exists in the directory root with host/port keys,
+        those values are preserved on the root PageNode so they can be
+        re-exported via write_config_yaml() or used by to_server_from_directory().
+
         Args:
             directory: Path to the root directory.
 
@@ -429,7 +519,13 @@ class PageNode:
             A PageNode instance representing the root of the loaded tree.
         """
         root_path = Path(directory).resolve()
-        root = cls("root", path="/")
+
+        # Read host/port from config.yaml if present
+        hp = read_directory_host_port(str(root_path))
+        host = hp[0] if hp else None
+        port = hp[1] if hp else None
+
+        root = cls("root", path="/", host=host, port=port)
 
         def _build(dir_path: Path, parent_node: "PageNode") -> None:
             content_file = dir_path / "content.md"

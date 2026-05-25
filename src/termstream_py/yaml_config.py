@@ -239,11 +239,49 @@ def _extract_title(content: List[Widget]) -> str:
     return "Untitled"
 
 
+def read_directory_host_port(directory: str, cli_host: str = "localhost", cli_port: int = 8765) -> Optional[tuple]:
+    """Read host/port from a config.yaml file in the given directory.
+
+    Returns `(host, port)` if the file exists and contains valid fields,
+    with per-field fallback to `cli_host`/`cli_port` for any omitted values.
+    Returns `None` if the file does not exist, indicating the caller should
+    use their own defaults entirely.
+
+    Args:
+        directory: Path to the directory containing config.yaml.
+        cli_host: Fallback host when config.yaml is absent or missing host.
+        cli_port: Fallback port when config.yaml is absent or missing port.
+
+    Returns:
+        Optional tuple of (host, port), or None if config.yaml doesn't exist.
+    """
+    config_path = Path(directory) / "config.yaml"
+    if not config_path.exists():
+        return None
+
+    try:
+        with open(config_path, "r") as f:
+            dir_config = yaml.safe_load(f)
+        if not isinstance(dir_config, dict):
+            return None
+    except Exception:
+        return None
+
+    host = dir_config.get("host", cli_host)
+    port = dir_config.get("port", cli_port)
+    return (host, port)
+
+
 def load_from_directory(directory: str, host: str = "localhost", port: int = 8765) -> TermStreamServer:
     """Load a TermStreamServer by building routes from a directory tree.
 
     Each directory is expected to contain a content.md file defining its page
     content. Subdirectories become child navigation nodes.
+
+    Host and port are resolved with the following precedence:
+      1. config.yaml in the directory root (if present, with host/port keys)
+      2. Arguments passed as host/port parameters
+      3. Built-in defaults (localhost, 8765)
 
     Args:
         directory: Path to the root directory.
@@ -253,8 +291,23 @@ def load_from_directory(directory: str, host: str = "localhost", port: int = 876
     Returns:
         A fully configured TermStreamServer instance.
     """
-    server = TermStreamServer(host=host, port=port)
     root_path = Path(directory).resolve()
+
+    # Try to read host/port from config.yaml in the directory root.
+    # CLI args are used as fallback if config.yaml is absent or missing host/port.
+    config_path = root_path / "config.yaml"
+    if config_path.exists():
+        try:
+            with open(config_path, "r") as f:
+                dir_config = yaml.safe_load(f)
+            if isinstance(dir_config, dict):
+                # Per-field fallback: config.yaml value > arg > built-in default
+                host = dir_config.get("host", host)
+                port = dir_config.get("port", port)
+        except Exception:
+            pass
+
+    server = TermStreamServer(host=host, port=port)
 
     def _build_routes(dir_path: Path, current_route: str) -> None:
         """Recursively build routes from directory structure."""

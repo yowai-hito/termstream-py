@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "termstream-py"
-version = "0.1.2"
+version = "0.1.3"
 description = "Unified streaming terminal UI framework (client + server)"
 readme = "README.md"
 license = "MIT"
@@ -29,6 +29,9 @@ ssl = ["cryptography>=41.0"]
 
 [project.scripts]
 termstream = "termstream_py.cli:main"
+
+[project.urls]
+Repository = "https://github.com/yowai-hito/termstream-py"
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -97,6 +97,7 @@ Instead of a YAML file, you can define your application as a directory tree wher
 
 ```
 my_app/
+├── config.yaml         # Optional: host/port settings
 ├── content.md          # Root page (/)
 ├── docs/
 │   ├── content.md      # /docs
@@ -105,6 +106,23 @@ my_app/
 └── about/
     └── content.md      # /about
 ```
+
+#### config.yaml in Directory
+
+Place an optional `config.yaml` at the root of your directory to set the host and port:
+
+```yaml
+host: 0.0.0.0
+port: 9000
+```
+
+**Precedence for host/port (highest to lowest):**
+
+1. `config.yaml` in the directory root (if the field is present)
+2. CLI arguments
+3. Built-in defaults (`localhost`, `8765`)
+
+Each field is resolved independently, so you can set `host` in `config.yaml` and override `port` on the CLI (or vice versa). Omitting both falls back to the defaults.
 
 Each `content.md` file defines the page content using a simple format:
 
@@ -178,48 +196,52 @@ def home():
 The `PageNode` builder provides a hierarchical, tree-based API for constructing complex applications. Pages are organized as a tree of nodes where each node can have child sub-pages:
 
 ```python
-from termstream_py import (
-    TermStreamServer, Page, Widget, WidgetType,
-    PageNode, create_page_node, create_server_from_nodes,
-    visualise, to_yaml, from_yaml, to_directory, from_directory
+from termstream_py.builder import (
+    PageNode, create_page_node, create_server_from_nodes
 )
 
 # Build a hierarchical page tree
-home = PageNode("/home", "Home") \
-    .with_widget(Widget("h1", WidgetType.HEADING, (0, 0), "Welcome", bold=True))
+root = PageNode("root", path="/", host="0.0.0.0", port=9000) \
+    .add_heading("Welcome")
 
-docs = PageNode("/docs", "Docs") \
-    .with_widget(Widget("h1", WidgetType.HEADING, (0, 0), "Documentation", bold=True))
+docs = PageNode("docs", path="/docs") \
+    .add_heading("Documentation")
 
 # Add children
-home.add_child(docs)
+root.add_child(docs)
 
-# Convert to server
-server = create_server_from_nodes(home)
+# Convert to server (uses node's host/port)
+server = root.to_server()
+
+# Convert to server, reading host/port from config.yaml in a directory
+server = root.to_server_from_directory("./my_app")
 
 # Visualize the route tree
-print(visualise(home))
+print(root.visualise())
 
 # Export to YAML
-to_yaml(home, "config.yaml")
+root.to_yaml("config.yaml")
 
 # Export to directory structure with content.md files
-to_directory(home, "./my_app")
+root.to_directory("./my_app")
 
-# Load from YAML or directory
-root = from_yaml("config.yaml")
-root = from_directory("./my_app")
+# Write config.yaml with host/port to a directory
+root.write_config_yaml("./my_app")
+
+# Load from YAML or directory (host/port preserved from config.yaml)
+root = PageNode.from_yaml("config.yaml")
+root = PageNode.from_directory("./my_app")
 ```
 
-**Available functions:**
-- `PageNode(path, title)` — Create a node at the given path
-- `create_page_node(path, title)` — Factory function for PageNode
-- `create_server_from_nodes(root)` — Convert a PageNode tree to a TermStreamServer
-- `visualise(node)` — Print the route tree structure
-- `to_yaml(node, path)` — Export the tree to a YAML file
-- `from_yaml(path)` — Load a PageNode tree from YAML
-- `to_directory(node, dir_path)` — Export the tree to a directory with content.md files
-- `from_directory(dir_path)` — Load a PageNode tree from a directory structure
+**Available methods:**
+- `PageNode(name, path, title, host, port)` — Create a node
+- `with_host(host)` / `with_port(port)` — Set host/port for config export
+- `to_server(host, port)` — Convert to TermStreamServer
+- `to_server_from_directory(directory, default_host, default_port)` — Convert to server, reading host/port from `config.yaml`
+- `to_yaml(path)` / `from_yaml(path)` — Export/import YAML
+- `to_directory(path)` / `from_directory(path)` — Export/import directory structure
+- `write_config_yaml(directory)` — Write host/port to `config.yaml`
+- `visualise()` — Print the route tree structure
 
 ### MCP Integration
 
@@ -253,6 +275,7 @@ mcp_server.run(transport="stdio")
 - **Curses Browser**: Terminal-based browser with navigation support
 - **Auto-Resolving Nav**: Navigation generated automatically from route hierarchy
 - **Directory-Based Config**: Build routes from a directory tree with `content.md` files
+- **config.yaml Support**: Optional host/port configuration in directory root
 - **MCP Integration**: AI agent support via Model Context Protocol
 - **YAML Configuration**: Define pages and widgets in YAML files
 - **Route-based Pages**: Define pages using decorators
@@ -309,9 +332,6 @@ termstream browser -u wss://localhost:8765
 - **HTTPS/WSS**: Use `--ssl` or configure `ssl: true` in YAML to enable encrypted connections.
 - **Origin filtering**: Use `--allowed-origins` to restrict which origins can connect to the WebSocket server.
 - **Dynamic app loading**: The `--app` flag executes arbitrary Python code. It can be disabled by setting `TERMSTREAM_DISABLE_APP=1`. Prefer `--config` (YAML) or `--directory` for untrusted content.
-
-## Disclosure
-
 
 ## Other Versions
 
